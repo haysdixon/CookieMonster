@@ -189,7 +189,7 @@ export default function AddMenuStats(title) {
     stats.appendChild(
       CreateElements.StatsListing(
         'basic',
-        'Click rate for clicking upgrade PP (normal / in click frenzy)',
+        'Measured click rate (normal / in click frenzy)',
         document.createTextNode(
           `${clickRates.normal === undefined ? 'not yet measured' : Beautify(clickRates.normal, 1)} / ${
             clickRates.buffMeasured ? Beautify(clickRates.buff, 1) : 'not yet measured'
