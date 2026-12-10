@@ -1,6 +1,10 @@
 /** Section: Estimated golden cookie income, so golden cookie upgrades get a PP */
 
+import { ClickBuffMult, GetClickRates } from '../CPS/ClickRates.js';
 import GetCPSBuffMult from '../CPS/GetCPSBuffMult.js';
+
+/** Click power multiplier of a Click frenzy */
+export const ClickFrenzyMult = 777;
 
 /** Upgrades whose only (or main) benefit is more or better golden cookies */
 export const GoldenCookieUpgrades = [
@@ -74,13 +78,25 @@ function GainMult() {
   return mult;
 }
 
+let lastBaseClick = 0;
+
+/** Cookies per click with no click or CpS buffs active */
+function BaseClick() {
+  if (!Game.hasBuff('Cursed finger')) {
+    lastBaseClick = Game.computedMouseCps / (ClickBuffMult() * GetCPSBuffMult());
+  }
+  return lastBaseClick;
+}
+
 /**
  * Expected cookies from one (non-wrath) golden cookie, clicked right away.
- * Counts Frenzy, Lucky and Building special. Click frenzy, chain cookies and
- * cookie storms are left at 0 because they depend on how you click, so this is
- * a conservative estimate.
+ * Counts Frenzy, Lucky, Building special and Click frenzy. Click frenzy uses your
+ * measured click rate during click frenzies (minus what you'd click anyway), so it
+ * is 0 until Cookie Monster has seen you click. Chain cookies and cookie storms are
+ * left at 0, so this is a conservative estimate.
+ * @returns {object}  {value, clickFrenzyChance, clickFrenzySecs}
  */
-function ValuePerGoldenCookie() {
+function GoldenCookieOutcome() {
   const baseCps = Game.cookiesPs / GetCPSBuffMult();
   const dur = EffectDurMod();
 
@@ -96,10 +112,17 @@ function ValuePerGoldenCookie() {
       bigBuildings.length;
   }
 
+  const clickFrenzySecs = Math.ceil(13 * dur);
+  const rates = GetClickRates();
+  const clickFrenzy =
+    BaseClick() *
+    clickFrenzySecs *
+    Math.max(0, ClickFrenzyMult * (rates.buff || 0) - (rates.normal || 0));
+
   // Optional entries added to the effect list, each with its chance (see popFunc)
   const options = [
     { chance: Game.cookiesEarned >= 100000 ? 0.03 : 0, values: [0, 0] }, // chain cookie, cookie storm
-    { chance: 0.1 * (Game.hasBuff('Dragonflight') ? 0.05 : 1), values: [0] }, // click frenzy
+    { chance: 0.1 * (Game.hasBuff('Dragonflight') ? 0.05 : 1), values: [clickFrenzy], cf: true },
     { chance: Game.BuildingsOwned >= 10 ? 0.25 : 0, values: [buildingSpecial] },
   ];
 
@@ -107,21 +130,24 @@ function ValuePerGoldenCookie() {
   const combos = options.reduce(
     (acc, opt) =>
       acc.flatMap((c) => [
-        { weight: c.weight * (1 - opt.chance), values: c.values },
-        { weight: c.weight * opt.chance, values: [...c.values, ...opt.values] },
+        { weight: c.weight * (1 - opt.chance), values: c.values, cf: c.cf },
+        { weight: c.weight * opt.chance, values: [...c.values, ...opt.values], cf: c.cf || opt.cf },
       ]),
-    [{ weight: 1, values: [frenzy, lucky] }],
+    [{ weight: 1, values: [frenzy, lucky], cf: false }],
   );
-  let expected = 0;
+  let value = 0;
+  let clickFrenzyChance = 0;
   combos.forEach((c) => {
-    if (c.weight > 0)
-      expected += (c.weight * c.values.reduce((a, b) => a + b, 0)) / c.values.length;
+    if (c.weight > 0) {
+      value += (c.weight * c.values.reduce((a, b) => a + b, 0)) / c.values.length;
+      if (c.cf) clickFrenzyChance += c.weight / c.values.length;
+    }
   });
-  return expected;
+  return { value, clickFrenzyChance, clickFrenzySecs };
 }
 
-/** Expected golden cookie income per second with the game as it is now */
-function GoldenCookieIncomePerSecond() {
+/** Average seconds between golden cookies now, or 0 if they can't spawn */
+function GoldenCookieWait() {
   const type = Game.shimmerTypes.golden;
   if (!type.spawnConditions()) return 0;
   const { chain } = type;
@@ -129,7 +155,25 @@ function GoldenCookieIncomePerSecond() {
   const me = { wrath: 0 };
   const wait = MeanSpawnSeconds(type.getMinTime(me), type.getMaxTime(me), Game.fps);
   type.chain = chain;
-  return ValuePerGoldenCookie() / wait;
+  return wait;
+}
+
+/** Expected golden cookie income per second with the game as it is now */
+function GoldenCookieIncomePerSecond() {
+  const wait = GoldenCookieWait();
+  if (!wait) return 0;
+  return GoldenCookieOutcome().value / wait;
+}
+
+/**
+ * Fraction of the time a Click frenzy is running, if every golden cookie is clicked
+ * @returns {number}  Between 0 and 1
+ */
+export function ClickFrenzyUptime() {
+  const wait = GoldenCookieWait();
+  if (!wait) return 0;
+  const { clickFrenzyChance, clickFrenzySecs } = GoldenCookieOutcome();
+  return Math.min(1, (clickFrenzyChance * clickFrenzySecs) / wait);
 }
 
 /**

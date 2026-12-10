@@ -1,3 +1,4 @@
+import { GetClickRates } from '../../../Cache/CPS/ClickRates.js';
 import { CacheLastChoEgg, CacheUpgrades } from '../../../Cache/VariablesAndData.js';
 
 import Beautify from '../../BeautifyAndFormatting/Beautify.js';
@@ -49,6 +50,17 @@ export default function Upgrade() {
       const { bonusGC } = CacheUpgrades[Game.UpgradesInStore[TooltipName].name];
       if (bonusGC) {
         l('CMTooltipIncome').textContent += ` [est. ${Beautify(bonusGC, 2)} from golden cookies]`;
+      }
+      const { bonusClick } = CacheUpgrades[Game.UpgradesInStore[TooltipName].name];
+      if (bonusClick) {
+        const rates = GetClickRates();
+        l('CMTooltipIncome').textContent +=
+          ` [est. ${Beautify(bonusClick, 2)} from clicking at ${Beautify(
+            rates.normal || 0,
+            1,
+          )}/s, ${Beautify(rates.buff || 0, 1)}/s in click frenzy${
+            rates.buffMeasured ? '' : ' (not yet measured)'
+          }]`;
       }
       l('CMTooltipBorder').className =
         ColourTextPre + CacheUpgrades[Game.UpgradesInStore[TooltipName].name].colour;
