@@ -55,7 +55,7 @@
     "node": ">=22"
   },
   "dependencies": {
-    "@cookiemonsterteam/cookiemonsterframework": "file:../CookieMonsterFramework",
+    "@cookiemonsterteam/cookiemonsterframework": "0.2.3",
     "@eastdesire/jscolor": "^2.5.1",
     "@eslint/compat": "^1.2.7",
     "@eslint/eslintrc": "^3.2.0",
