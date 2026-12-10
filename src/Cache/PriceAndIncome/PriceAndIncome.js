@@ -4,7 +4,11 @@ import BuildingGetPrice from '../../Sim/SimulationEvents/BuyBuilding.js';
 import BuyBuildingsBonusIncome from '../../Sim/SimulationEvents/BuyBuildingBonusIncome.js';
 import BuyUpgradesBonusIncome from '../../Sim/SimulationEvents/BuyUpgrades.js';
 import FillCMDCache from '../FillCMDCache.js';
-import GoldenCookieIncomeGain from './GoldenCookieIncome.js';
+import { ClickBuffMult, EffectiveClickRate, GetClickRates } from '../CPS/ClickRates.js';
+import GoldenCookieIncomeGain, {
+  ClickFrenzyMult,
+  ClickFrenzyUptime,
+} from './GoldenCookieIncome.js';
 import {
   CacheAverageGainBank,
   CacheAverageGainWrink,
@@ -41,6 +45,12 @@ function CacheBuildingIncome(amount) {
  */
 function CacheUpgradeIncome() {
   CacheUpgrades = {};
+  const saveData = Game.mods.cookieMonsterFramework.saveData.cookieMonsterMod;
+  // Normal-click equivalents per second, counting click frenzies at your frenzy click rate
+  const clickRate = saveData.settings.ClickUpgradePP
+    ? EffectiveClickRate(ClickFrenzyUptime(), GetClickRates(), ClickFrenzyMult)
+    : 0;
+  const clickBuffMult = ClickBuffMult();
   for (let i = 0; i < Game.UpgradesInStore.length; i++) {
     const upgradeName = Game.UpgradesInStore[i].name;
     const bonusIncome = BuyUpgradesBonusIncome(upgradeName);
@@ -56,7 +66,15 @@ function CacheUpgradeIncome() {
     } else {
       CacheUpgrades[upgradeName] = {};
       if (bonusIncome[0]) CacheUpgrades[upgradeName].bonus = bonusIncome[0];
-      if (bonusIncome[1]) CacheUpgrades[upgradeName].bonusMouse = bonusIncome[1];
+      if (bonusIncome[1]) {
+        CacheUpgrades[upgradeName].bonusMouse = bonusIncome[1];
+        // Value the extra click power at your click rate, without the current click buff
+        const clickGain = (bonusIncome[1] / clickBuffMult) * clickRate;
+        if (Number.isFinite(clickGain) && clickGain > 0) {
+          CacheUpgrades[upgradeName].bonusClick = clickGain;
+          CacheUpgrades[upgradeName].bonus = (CacheUpgrades[upgradeName].bonus || 0) + clickGain;
+        }
+      }
       if (Game.mods.cookieMonsterFramework.saveData.cookieMonsterMod.settings.GCUpgradePP) {
         const gcGain = GoldenCookieIncomeGain(upgradeName);
         if (gcGain > 0) {

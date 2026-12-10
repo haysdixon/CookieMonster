@@ -94,3 +94,18 @@ export function GetClickRates() {
   const buff = RateOf(rates.buff, MinBuffSecs);
   return { normal, buff: buff === undefined ? normal : buff, buffMeasured: buff !== undefined };
 }
+
+/**
+ * Average clicks per second, weighted for click frenzies: every click during a
+ * frenzy is worth 777 normal clicks.
+ * @param   {number}  uptime  Fraction of the time a click frenzy runs
+ * @param   {object}  rates   {normal, buff} from GetClickRates()
+ * @returns {number}  Normal-click equivalents per second (0 if nothing is measured)
+ */
+export function EffectiveClickRate(uptime, rates, frenzyMult = 777) {
+  if (rates.normal === undefined && rates.buff === undefined) return 0;
+  const normal = rates.normal || 0;
+  const buff = rates.buff === undefined ? normal : rates.buff;
+  const u = Math.min(1, Math.max(0, uptime));
+  return normal * (1 - u) + frenzyMult * buff * u;
+}

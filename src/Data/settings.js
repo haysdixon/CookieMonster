@@ -67,6 +67,14 @@ const settings = {
     'Give upgrades like Lucky day and Serendipity a bonus income and PP from the golden cookies they add, assuming you click every golden cookie. Counts Frenzy, Lucky, Building special and Click frenzy (at your measured click rate during click frenzies)',
     true,
   ),
+  ClickUpgradePP: new settingClasses.SettingStandard(
+    1,
+    'bool',
+    'Calculation',
+    ['Clicking upgrades PP OFF', 'Clicking upgrades PP ON'],
+    'Give clicking upgrades (mice, fingers) a bonus income and PP from your measured click rates: one for normal play and one for click frenzies, weighted by how often a click frenzy runs. Until a rate is measured, PP is shown in clicks',
+    true,
+  ),
   CalcWrink: new settingClasses.SettingStandardWithFunc(
     0,
     'bool',
