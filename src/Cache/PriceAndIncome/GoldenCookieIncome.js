@@ -49,15 +49,70 @@ export function MeanSpawnSeconds(minFrames, maxFrames, fps = 30) {
   return spawnWaitCache[key];
 }
 
+/**
+ * Returns a "has" function: like Game.Has, but also treats the named upgrade as owned.
+ * This lets us price an upgrade without changing any game data.
+ * @param   {string}    extra   Name of an upgrade to treat as bought (optional)
+ * @returns {function}  (name) => boolean
+ */
+export function HasWith(extra) {
+  return (name) => name === extra || Boolean(Game.Has(name));
+}
+
+/**
+ * Golden cookie spawn time in frames, a copy of Game.shimmerTypes.golden.getTimeMod
+ * for a non-wrath cookie with no chain running
+ * @param   {number}    m     Minutes (5 for minTime, 15 for maxTime)
+ * @param   {function}  has   Upgrade check, see HasWith
+ * @returns {number}    Frames
+ */
+export function GoldenTimeMod(m, has) {
+  let mod = m;
+  if (has('Lucky day')) mod /= 2;
+  if (has('Serendipity')) mod /= 2;
+  if (has('Golden goose egg')) mod *= 0.95;
+  if (has('Heavenly luck')) mod *= 0.95;
+  if (has('Green yeast digestives')) mod *= 0.99;
+  mod *= 1 - Game.auraMult('Arcane Aura') * 0.05;
+  if (Game.hasBuff('Sugar blessing')) mod *= 0.9;
+  if (Game.season === 'easter' && has('Starspawn')) mod *= 0.98;
+  else if (Game.season === 'halloween' && has('Starterror')) mod *= 0.98;
+  else if (Game.season === 'valentines' && has('Starlove')) mod *= 0.98;
+  else if (Game.season === 'fools' && has('Startrade')) mod *= 0.95;
+  mod *= 1 / Game.eff('goldenCookieFreq');
+  if (Game.hasGod) {
+    let godLvl = Game.hasGod('industry');
+    if (godLvl === 1) mod *= 1.1;
+    else if (godLvl === 2) mod *= 1.06;
+    else if (godLvl === 3) mod *= 1.03;
+    godLvl = Game.hasGod('mother');
+    if (godLvl === 1) mod *= 1.15;
+    else if (godLvl === 2) mod *= 1.1;
+    else if (godLvl === 3) mod *= 1.05;
+    if (Game.season !== '') {
+      godLvl = Game.hasGod('seasons');
+      if (Game.season !== 'fools') {
+        if (godLvl === 1) mod *= 0.97;
+        else if (godLvl === 2) mod *= 0.98;
+        else if (godLvl === 3) mod *= 0.99;
+      } else if (godLvl === 1) mod *= 0.955;
+      else if (godLvl === 2) mod *= 0.97;
+      else if (godLvl === 3) mod *= 0.985;
+    }
+  }
+  if (has('Gold hoard')) mod = 0.01;
+  return Math.ceil(Game.fps * 60 * mod);
+}
+
 /** Golden cookie effect-duration multiplier, as in the golden cookie popFunc */
-function EffectDurMod() {
+function EffectDurMod(has) {
   let mod = 1;
-  if (Game.Has('Get lucky')) mod *= 2;
-  if (Game.Has('Lasting fortune')) mod *= 1.1;
-  if (Game.Has('Lucky digit')) mod *= 1.01;
-  if (Game.Has('Lucky number')) mod *= 1.01;
-  if (Game.Has('Green yeast digestives')) mod *= 1.01;
-  if (Game.Has('Lucky payout')) mod *= 1.01;
+  if (has('Get lucky')) mod *= 2;
+  if (has('Lasting fortune')) mod *= 1.1;
+  if (has('Lucky digit')) mod *= 1.01;
+  if (has('Lucky number')) mod *= 1.01;
+  if (has('Green yeast digestives')) mod *= 1.01;
+  if (has('Lucky payout')) mod *= 1.01;
   mod *= 1 + Game.auraMult('Epoch Manipulator') * 0.05;
   mod *= Game.eff('goldenCookieEffDur');
   if (Game.hasGod) {
@@ -70,10 +125,10 @@ function EffectDurMod() {
 }
 
 /** Golden cookie gain multiplier (applies to Lucky payouts) */
-function GainMult() {
+function GainMult(has) {
   let mult = 1 + Game.auraMult('Ancestral Metamorphosis') * 0.1;
-  if (Game.Has('Green yeast digestives')) mult *= 1.01;
-  if (Game.Has('Dragon fang')) mult *= 1.03;
+  if (has('Green yeast digestives')) mult *= 1.01;
+  if (has('Dragon fang')) mult *= 1.03;
   mult *= Game.eff('goldenCookieGain');
   return mult;
 }
@@ -94,14 +149,15 @@ function BaseClick() {
  * measured click rate during click frenzies (minus what you'd click anyway), so it
  * is 0 until Cookie Monster has seen you click. Chain cookies and cookie storms are
  * left at 0, so this is a conservative estimate.
+ * @param   {function}  has   Upgrade check, see HasWith
  * @returns {object}  {value, clickFrenzyChance, clickFrenzySecs}
  */
-function GoldenCookieOutcome() {
+function GoldenCookieOutcome(has) {
   const baseCps = Game.cookiesPs / GetCPSBuffMult();
-  const dur = EffectDurMod();
+  const dur = EffectDurMod(has);
 
   const frenzy = baseCps * 6 * Math.ceil(77 * dur);
-  const lucky = GainMult() * Math.min(Game.cookies * 0.15, baseCps * 60 * 15) + 13;
+  const lucky = GainMult(has) * Math.min(Game.cookies * 0.15, baseCps * 60 * 15) + 13;
 
   const bigBuildings = Object.keys(Game.Objects).filter((i) => Game.Objects[i].amount >= 10);
   let buildingSpecial = frenzy; // the game falls back to Frenzy when no building has 10+
@@ -146,23 +202,24 @@ function GoldenCookieOutcome() {
   return { value, clickFrenzyChance, clickFrenzySecs };
 }
 
-/** Average seconds between golden cookies now, or 0 if they can't spawn */
-function GoldenCookieWait() {
-  const type = Game.shimmerTypes.golden;
-  if (!type.spawnConditions()) return 0;
-  const { chain } = type;
-  type.chain = 0; // ignore an active chain so the estimate doesn't jump
-  const me = { wrath: 0 };
-  const wait = MeanSpawnSeconds(type.getMinTime(me), type.getMaxTime(me), Game.fps);
-  type.chain = chain;
-  return wait;
+/**
+ * Average seconds between golden cookies, or 0 if they can't spawn.
+ * An active chain is ignored so the estimate doesn't jump.
+ * @param   {function}  has   Upgrade check, see HasWith
+ */
+function GoldenCookieWait(has) {
+  if (!Game.shimmerTypes.golden.spawnConditions()) return 0;
+  return MeanSpawnSeconds(GoldenTimeMod(5, has), GoldenTimeMod(15, has), Game.fps);
 }
 
-/** Expected golden cookie income per second with the game as it is now */
-function GoldenCookieIncomePerSecond() {
-  const wait = GoldenCookieWait();
+/**
+ * Expected golden cookie income per second
+ * @param   {function}  has   Upgrade check, see HasWith
+ */
+function GoldenCookieIncomePerSecond(has) {
+  const wait = GoldenCookieWait(has);
   if (!wait) return 0;
-  return GoldenCookieOutcome().value / wait;
+  return GoldenCookieOutcome(has).value / wait;
 }
 
 /**
@@ -170,9 +227,10 @@ function GoldenCookieIncomePerSecond() {
  * @returns {number}  Between 0 and 1
  */
 export function ClickFrenzyUptime() {
-  const wait = GoldenCookieWait();
+  const has = HasWith();
+  const wait = GoldenCookieWait(has);
   if (!wait) return 0;
-  const { clickFrenzyChance, clickFrenzySecs } = GoldenCookieOutcome();
+  const { clickFrenzyChance, clickFrenzySecs } = GoldenCookieOutcome(has);
   return Math.min(1, (clickFrenzyChance * clickFrenzySecs) / wait);
 }
 
@@ -185,14 +243,8 @@ export function ClickFrenzyUptime() {
 export default function GoldenCookieIncomeGain(upgradeName) {
   const upgrade = Game.Upgrades[upgradeName];
   if (!upgrade || upgrade.bought || !GoldenCookieUpgrades.includes(upgradeName)) return 0;
-  const without = GoldenCookieIncomePerSecond();
-  upgrade.bought = 1;
-  let withIt;
-  try {
-    withIt = GoldenCookieIncomePerSecond();
-  } finally {
-    upgrade.bought = 0;
-  }
+  const without = GoldenCookieIncomePerSecond(HasWith());
+  const withIt = GoldenCookieIncomePerSecond(HasWith(upgradeName));
   const gain = withIt - without;
   return Number.isFinite(gain) && gain > 0 ? gain : 0;
 }
