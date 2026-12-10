@@ -4,7 +4,7 @@ const webpack = require('webpack');
 module.exports = function (env) {
   return {
     mode: 'production',
-    devtool: env.minimize ? 'source-map' : 'inline-source-map',
+    devtool: false, // SourceMapDevToolPlugin below writes the map; both together conflict on newer webpack
     optimization: {
       minimize: !!env.minimize,
     },
